@@ -1,0 +1,268 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitive helpers
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isVerifiedOwner(userId) { return isVerified() && request.auth.uid == userId; }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isOptionalStr(data, field, maxLen) { return !(field in data) || (data[field] is string && data[field].size() <= maxLen); }
+    function isOptionalNum(data, field, minVal, maxVal) { return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal); }
+
+    // Validation Blueprint: PatientProfile
+    function isValidPatientProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'patientCode', 'displayName', 'preferredLanguage', 'autoDetectLanguage', 'consentShareMedicalInSos', 'consentNotifyContactsInSos', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'patientCode', 'displayName', 'email', 'phone', 'dateOfBirth', 'gender', 'bloodGroup', 'preferredLanguage', 'autoDetectLanguage', 'existingConditions', 'allergies', 'currentMedications', 'consentShareMedicalInSos', 'consentNotifyContactsInSos', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.patientCode is string && data.patientCode.size() >= 1 && data.patientCode.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.preferredLanguage is string && data.preferredLanguage.size() >= 2 && data.preferredLanguage.size() <= 20
+        && data.autoDetectLanguage is bool
+        && data.consentShareMedicalInSos is bool
+        && data.consentNotifyContactsInSos is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptionalStr(data, 'email', 180)
+        && isOptionalStr(data, 'phone', 40)
+        && isOptionalStr(data, 'dateOfBirth', 20)
+        && isOptionalStr(data, 'gender', 40)
+        && isOptionalStr(data, 'bloodGroup', 10)
+        && isOptionalStr(data, 'existingConditions', 1500)
+        && isOptionalStr(data, 'allergies', 1000)
+        && isOptionalStr(data, 'currentMedications', 1500);
+    }
+
+    // Validation Blueprint: EmergencyContact
+    function isValidEmergencyContact(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'relationship', 'phone', 'notifyOnSos', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'relationship', 'phone', 'email', 'notifyOnSos', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 60
+        && data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 40
+        && data.notifyOnSos is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptionalStr(data, 'email', 180);
+    }
+
+    // Validation Blueprint: SavedHospital
+    function isValidSavedHospital(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'address', 'sourceType', 'isTreatmentHospital', 'isFavorite', 'healthGuardianIntegrated', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'placeId', 'name', 'address', 'phone', 'lat', 'lng', 'services', 'emergencyDept', 'sourceType', 'isTreatmentHospital', 'isFavorite', 'treatingDoctorName', 'treatingDoctorSpecialty', 'treatingDoctorPhone', 'patientNotes', 'healthGuardianIntegrated', 'googleMapsUri', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 400
+        && data.sourceType in ['verified_google', 'patient_entered']
+        && data.isTreatmentHospital is bool
+        && data.isFavorite is bool
+        && data.healthGuardianIntegrated is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptionalStr(data, 'placeId', 200)
+        && isOptionalStr(data, 'phone', 60)
+        && isOptionalNum(data, 'lat', -90, 90)
+        && isOptionalNum(data, 'lng', -180, 180)
+        && isOptionalStr(data, 'services', 500)
+        && isOptionalStr(data, 'emergencyDept', 120)
+        && isOptionalStr(data, 'treatingDoctorName', 120)
+        && isOptionalStr(data, 'treatingDoctorSpecialty', 120)
+        && isOptionalStr(data, 'treatingDoctorPhone', 60)
+        && isOptionalStr(data, 'patientNotes', 600)
+        && isOptionalStr(data, 'googleMapsUri', 400);
+    }
+
+    // Validation Blueprint: HealthRecord
+    function isValidHealthRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'category', 'recordDate', 'consentToShare', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'category', 'recordDate', 'hospitalName', 'doctorName', 'notes', 'fileId', 'fileName', 'mimeType', 'fileSize', 'consentToShare', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.category in ['medical_report', 'lab_report', 'hospital_visit', 'treatment_history', 'medication', 'prescription', 'other']
+        && data.recordDate is string && data.recordDate.size() >= 4 && data.recordDate.size() <= 30
+        && data.consentToShare is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptionalStr(data, 'hospitalName', 200)
+        && isOptionalStr(data, 'doctorName', 120)
+        && isOptionalStr(data, 'notes', 2000)
+        && isOptionalStr(data, 'fileId', 120)
+        && isOptionalStr(data, 'fileName', 240)
+        && isOptionalStr(data, 'mimeType', 100)
+        && isOptionalNum(data, 'fileSize', 0, 26214400);
+    }
+
+    // Validation Blueprint: HealthCheckIn
+    function isValidHealthCheckIn(data, userId) {
+      return data.keys().hasAll(['ownerId', 'checkInDate', 'mood', 'energyLevel', 'riskLevel', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'checkInDate', 'mood', 'energyLevel', 'sleepHours', 'temperatureC', 'heartRate', 'systolicBp', 'diastolicBp', 'spo2', 'symptoms', 'notes', 'riskLevel', 'guidanceSummary', 'createdAt'])
+        && data.ownerId == userId
+        && data.checkInDate is string && data.checkInDate.size() >= 4 && data.checkInDate.size() <= 30
+        && data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 40
+        && data.energyLevel is number && data.energyLevel >= 1 && data.energyLevel <= 10
+        && data.riskLevel in ['low', 'moderate', 'high']
+        && data.createdAt is timestamp
+        && isOptionalNum(data, 'sleepHours', 0, 24)
+        && isOptionalNum(data, 'temperatureC', 30, 46)
+        && isOptionalNum(data, 'heartRate', 25, 240)
+        && isOptionalNum(data, 'systolicBp', 50, 280)
+        && isOptionalNum(data, 'diastolicBp', 30, 180)
+        && isOptionalNum(data, 'spo2', 50, 100)
+        && isOptionalStr(data, 'symptoms', 800)
+        && isOptionalStr(data, 'notes', 1200)
+        && isOptionalStr(data, 'guidanceSummary', 600);
+    }
+
+    // Validation Blueprint: SosAlert
+    function isValidSosAlert(data, userId) {
+      return data.keys().hasAll(['ownerId', 'mode', 'status', 'patientName', 'patientCode', 'hospitalIntegrated', 'notifiedContactsCount', 'attemptCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'mode', 'status', 'patientName', 'patientCode', 'patientPhone', 'lat', 'lng', 'mapUrl', 'hospitalName', 'hospitalPhone', 'hospitalIntegrated', 'notifiedContactsCount', 'sharedMedicalSummary', 'deliveryDetail', 'attemptCount', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.mode in ['live', 'test']
+        && data.status in ['Pending', 'Sent', 'Delivered', 'Failed', 'Not Integrated']
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 120
+        && data.patientCode is string && data.patientCode.size() >= 1 && data.patientCode.size() <= 32
+        && data.hospitalIntegrated is bool
+        && data.notifiedContactsCount is number && data.notifiedContactsCount >= 0 && data.notifiedContactsCount <= 50
+        && data.attemptCount is number && data.attemptCount >= 1 && data.attemptCount <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isOptionalStr(data, 'patientPhone', 40)
+        && isOptionalNum(data, 'lat', -90, 90)
+        && isOptionalNum(data, 'lng', -180, 180)
+        && isOptionalStr(data, 'mapUrl', 400)
+        && isOptionalStr(data, 'hospitalName', 200)
+        && isOptionalStr(data, 'hospitalPhone', 60)
+        && isOptionalStr(data, 'sharedMedicalSummary', 1500)
+        && isOptionalStr(data, 'deliveryDetail', 600);
+    }
+
+    // Validation Blueprint: AssistantMessage
+    function isValidAssistantMessage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'role', 'text', 'isUrgent', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'role', 'text', 'detectedLanguage', 'isUrgent', 'createdAt'])
+        && data.ownerId == userId
+        && data.role in ['user', 'assistant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 4000
+        && data.isUrgent is bool
+        && data.createdAt is timestamp
+        && isOptionalStr(data, 'detectedLanguage', 40);
+    }
+
+    // Patient Profile (PII strictly owner-only)
+    match /patients/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isVerifiedOwner(userId) && isValidId(userId)
+        && isValidPatientProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId) && isValidId(userId)
+        && isValidPatientProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().patientCode == existing().patientCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'dateOfBirth', 'gender', 'bloodGroup', 'preferredLanguage', 'autoDetectLanguage', 'existingConditions', 'allergies', 'currentMedications', 'consentShareMedicalInSos', 'consentNotifyContactsInSos', 'updatedAt']);
+
+      // Emergency Contacts
+      match /emergencyContacts/{contactId} {
+        allow get: if isOwner(userId) && isValidId(contactId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(contactId)
+          && isValidEmergencyContact(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(contactId)
+          && isValidEmergencyContact(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'relationship', 'phone', 'email', 'notifyOnSos', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(contactId);
+      }
+
+      // Saved Hospitals & My Treatment Hospital
+      match /savedHospitals/{hospitalId} {
+        allow get: if isOwner(userId) && isValidId(hospitalId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(hospitalId)
+          && isValidSavedHospital(incoming(), userId)
+          && incoming().healthGuardianIntegrated == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(hospitalId)
+          && isValidSavedHospital(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().healthGuardianIntegrated == existing().healthGuardianIntegrated
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'phone', 'services', 'emergencyDept', 'isTreatmentHospital', 'isFavorite', 'treatingDoctorName', 'treatingDoctorSpecialty', 'treatingDoctorPhone', 'patientNotes', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(hospitalId);
+      }
+
+      // Health Records
+      match /healthRecords/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(recordId)
+          && isValidHealthRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(recordId)
+          && isValidHealthRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'recordDate', 'hospitalName', 'doctorName', 'notes', 'fileId', 'fileName', 'mimeType', 'fileSize', 'consentToShare', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(recordId);
+      }
+
+      // Health Check-Ins
+      match /checkIns/{checkInId} {
+        allow get: if isOwner(userId) && isValidId(checkInId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(checkInId)
+          && isValidHealthCheckIn(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isVerifiedOwner(userId) && isValidId(checkInId);
+      }
+
+      // SOS Alert Logs (terminal state lock once Delivered)
+      match /sosAlerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(alertId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(alertId)
+          && isValidSosAlert(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId) && isValidId(alertId)
+          && isValidSosAlert(incoming(), userId)
+          && existing().status != 'Delivered'
+          && incoming().ownerId == existing().ownerId
+          && incoming().mode == existing().mode
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notifiedContactsCount', 'deliveryDetail', 'attemptCount', 'updatedAt']);
+      }
+
+      // Assistant Messages
+      match /assistantMessages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId;
+        allow create: if isVerifiedOwner(userId) && isValidId(messageId)
+          && isValidAssistantMessage(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isVerifiedOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

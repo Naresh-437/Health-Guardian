@@ -1,0 +1,6 @@
+{
+  "name": "Health Guardian",
+  "description": "Multilingual early health warning system with AI voice assistant, verified nearby hospital locator, secure patient health records, and SOS emergency alerts.",
+  "requestFramePermissions": ["microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
